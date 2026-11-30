@@ -72,12 +72,91 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "LeaderboardEntryDoc": {
+      "title": "LeaderboardEntryDoc",
+      "description": "Public non-PII global leaderboard standing for an authenticated operative.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this leaderboard entry.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Operative tactical callsign.",
+          "minLength": 3,
+          "maxLength": 18,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "avatarId": {
+          "type": "string",
+          "description": "Selected tactical emblem ID.",
+          "enum": ["avatar_specter", "avatar_wraith", "avatar_aegis", "avatar_valkyrie"]
+        },
+        "operatorName": {
+          "type": "string",
+          "description": "Equipped operator display name.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "rankTier": {
+          "type": "string",
+          "description": "Operative rank tier.",
+          "enum": ["Rookie", "Veteran", "Elite", "Pro", "Master", "Grandmaster", "Legendary"]
+        },
+        "highestDistance": {
+          "type": "integer",
+          "description": "Best run distance in meters."
+        },
+        "enemiesDefeated": {
+          "type": "integer",
+          "description": "Total enemies defeated."
+        },
+        "compositeScore": {
+          "type": "integer",
+          "description": "Derived global rating score."
+        },
+        "runs": {
+          "type": "integer",
+          "description": "Total completed or started runs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "avatarId",
+        "operatorName",
+        "rankTier",
+        "highestDistance",
+        "enemiesDefeated",
+        "compositeScore",
+        "runs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/operatives/{uid}": {
       "schema": { "$ref": "#/entities/OperativeProfile" },
       "description": "Owner-isolated cloud operative storage document keyed by Firebase Auth UID."
+    },
+    "/leaderboard/{uid}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntryDoc" },
+      "description": "Public non-PII global leaderboard standings indexed by Firebase Auth UID."
     }
   }
 }

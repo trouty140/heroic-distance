@@ -148,7 +148,7 @@ export default function IntroScreen({
       <div className="absolute inset-0 tac-scanlines pointer-events-none opacity-40" />
 
       {/* Top Bar */}
-      <header className="relative z-10 w-full max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/90 pb-3">
+      <header className="relative z-10 w-full max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/90 pb-3">
         <div className="flex items-center gap-5">
           <span className="font-display font-black text-lg tracking-wider uppercase text-white whitespace-nowrap shrink-0">
             Heroic Distance
@@ -232,7 +232,7 @@ export default function IntroScreen({
       </header>
 
       {/* Main Content */}
-      <div className="relative z-10 w-full max-w-6xl mx-auto flex flex-col gap-4 my-auto py-3">
+      <div className="relative z-10 w-full max-w-7xl mx-auto flex flex-col gap-4 my-auto py-3">
         {/* Top Row: Realm Cards (8 cols) + CODM Player Profile Card (4 cols) */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           <div className="lg:col-span-8 flex flex-col gap-2.5">

@@ -21,3 +21,10 @@
 10. Updating `/operatives/alice` with negative `wallet.coins: -500`.
 11. Updating `/operatives/alice` with `ownedItems` containing > 40 items or empty array.
 12. Creating document with oversized/malformed path ID `/operatives/bad$id!`.
+
+## 3. Global Leaderboard (`/leaderboard/{uid}`) Invariants
+1. Publicly readable (`get` and `list`) ONLY for valid non-PII `LeaderboardEntryDoc` records (zero emails, zero passwords, zero wallet balances).
+2. All writes (`create`, `update`, `delete`) require `isOwner(uid)` (`request.auth != null && request.auth.token.email_verified == true && request.auth.uid == uid`).
+3. `compositeScore` must strictly equal `highestDistance * 2 + enemiesDefeated * 28` and all counters are strictly bounded integers to block forged leaderboard scores.
+4. `uid` and `createdAt` remain immutable after creation and `request.time` is enforced on timestamps.
+

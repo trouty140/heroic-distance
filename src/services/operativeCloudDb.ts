@@ -16,15 +16,17 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { auth, db, googleProvider } from '../firebase';
-import { DEFAULT_LOADOUT, DEFAULT_OWNED_ITEMS } from '../config/armory';
+import { DEFAULT_LOADOUT, DEFAULT_OWNED_ITEMS, getOperatorById } from '../config/armory';
 import {
   DAILY_MISSIONS,
   createEmptyDailyMissionsState,
   ensureTodayDailyMissions,
 } from '../config/dailyMissions';
+import { getRankFromStats } from '../utils/authStorage';
 import type {
   DailyMissionsState,
   GadgetId,
+  RankTier,
   TacticalAvatarId,
   UserAccount,
 } from '../types';
@@ -361,6 +363,102 @@ export async function fetchCloudOperative(uid: string): Promise<UserAccount | nu
   }
 }
 
+export interface CloudLeaderboardPayload {
+  uid: string;
+  username: string;
+  avatarId: TacticalAvatarId;
+  operatorName: string;
+  rankTier: RankTier;
+  highestDistance: number;
+  enemiesDefeated: number;
+  compositeScore: number;
+  runs: number;
+}
+
+export function sanitizeLeaderboardEntryForCloud(
+  uid: string,
+  account: UserAccount
+): CloudLeaderboardPayload {
+  const avatarId: TacticalAvatarId = VALID_AVATARS.includes(account.avatarId)
+    ? account.avatarId
+    : 'avatar_specter';
+  const highestDistance = clampNumber(account.stats?.highestDistance, 0, 100000, 0);
+  const enemiesDefeated = clampNumber(account.stats?.enemiesDefeated, 0, 10000000, 0);
+  const runs = clampNumber(account.stats?.runs, 0, 1000000, 0);
+  const compositeScore = highestDistance * 2 + enemiesDefeated * 28;
+  const activeOp = getOperatorById(account.loadout?.operatorId || DEFAULT_LOADOUT.operatorId);
+  const rawOperatorName = (activeOp.name.split('"')[1] || activeOp.name || 'Specter')
+    .replace(/["']/g, '')
+    .trim()
+    .slice(0, 40);
+  const operatorName = rawOperatorName.length >= 1 ? rawOperatorName : 'Specter';
+  const rankTier = getRankFromStats({
+    distanceRun: clampNumber(account.stats?.distanceRun, 0, 100000000, 0),
+    enemiesDefeated,
+    damageDealt: clampNumber(account.stats?.damageDealt, 0, 1000000000, 0),
+    goldCollected: clampNumber(account.stats?.goldCollected, 0, 100000000, 0),
+    runs,
+    highestDistance,
+  }).tier;
+
+  return {
+    uid,
+    username: sanitizeUsername(account.username || 'Operative'),
+    avatarId,
+    operatorName,
+    rankTier,
+    highestDistance,
+    enemiesDefeated,
+    compositeScore,
+    runs,
+  };
+}
+
+export async function upsertGlobalLeaderboardEntry(
+  uid: string,
+  account: UserAccount
+): Promise<void> {
+  const path = `leaderboard/${uid}`;
+  const ref = doc(db, 'leaderboard', uid);
+  const sanitized = sanitizeLeaderboardEntryForCloud(uid, account);
+
+  let exists = false;
+  try {
+    const existingSnap = await getDoc(ref);
+    exists = existingSnap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+
+  if (exists) {
+    try {
+      await updateDoc(ref, {
+        username: sanitized.username,
+        avatarId: sanitized.avatarId,
+        operatorName: sanitized.operatorName,
+        rankTier: sanitized.rankTier,
+        highestDistance: sanitized.highestDistance,
+        enemiesDefeated: sanitized.enemiesDefeated,
+        compositeScore: sanitized.compositeScore,
+        runs: sanitized.runs,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  } else {
+    try {
+      await setDoc(ref, {
+        ...sanitized,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+}
+
 export async function upsertCloudOperative(
   uid: string,
   account: UserAccount
@@ -404,4 +502,6 @@ export async function upsertCloudOperative(
       handleFirestoreError(error, OperationType.CREATE, path);
     }
   }
+
+  await upsertGlobalLeaderboardEntry(uid, account);
 }

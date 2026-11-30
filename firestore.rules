@@ -107,6 +107,42 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidLeaderboardEntry(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'username', 'avatarId', 'operatorName', 'rankTier', 'highestDistance', 'enemiesDefeated', 'compositeScore', 'runs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'avatarId', 'operatorName', 'rankTier', 'highestDistance', 'enemiesDefeated', 'compositeScore', 'runs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == uid
+        && data.username is string
+        && data.username.size() >= 3
+        && data.username.size() <= 18
+        && data.username.matches('^[a-zA-Z0-9_-]+$')
+        && data.avatarId is string
+        && data.avatarId in ['avatar_specter', 'avatar_wraith', 'avatar_aegis', 'avatar_valkyrie']
+        && data.operatorName is string
+        && data.operatorName.size() >= 1
+        && data.operatorName.size() <= 40
+        && data.rankTier is string
+        && data.rankTier in ['Rookie', 'Veteran', 'Elite', 'Pro', 'Master', 'Grandmaster', 'Legendary']
+        && data.highestDistance is int
+        && data.highestDistance >= 0
+        && data.highestDistance <= 100000
+        && data.enemiesDefeated is int
+        && data.enemiesDefeated >= 0
+        && data.enemiesDefeated <= 10000000
+        && data.compositeScore is int
+        && data.compositeScore == (data.highestDistance * 2 + data.enemiesDefeated * 28)
+        && data.runs is int
+        && data.runs >= 0
+        && data.runs <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /operatives/{uid} {
       allow get: if isValidId(uid) && isOwner(uid);
       allow list: if false;
@@ -123,6 +159,26 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'username', 'avatarId', 'bio', 'wallet', 'stats', 'ownedItems', 'loadout', 'dailyMissions', 'updatedAt'
+        ]);
+      allow delete: if isValidId(uid) && isOwner(uid);
+    }
+
+    match /leaderboard/{uid} {
+      allow get: if isValidId(uid) && existing().compositeScore is int && existing().compositeScore >= 0;
+      allow list: if existing().compositeScore is int && existing().compositeScore >= 0;
+      allow create: if isValidId(uid)
+        && isOwner(uid)
+        && isValidLeaderboardEntry(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isOwner(uid)
+        && isValidLeaderboardEntry(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'username', 'avatarId', 'operatorName', 'rankTier', 'highestDistance', 'enemiesDefeated', 'compositeScore', 'runs', 'updatedAt'
         ]);
       allow delete: if isValidId(uid) && isOwner(uid);
     }

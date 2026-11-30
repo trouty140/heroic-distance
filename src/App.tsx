@@ -66,6 +66,7 @@ import {
   fetchCloudOperative,
   formatCloudErrorMessage,
   upsertCloudOperative,
+  upsertGlobalLeaderboardEntry,
 } from './services/operativeCloudDb';
 import type { CloudSyncStatus } from './components/PlayerProfileCard';
 import { Skull, Coins, RefreshCw, Trophy, Settings, Briefcase, Clock } from 'lucide-react';
@@ -618,6 +619,19 @@ export default function App() {
     handleAuthenticated(activated);
   };
 
+  const handlePublishGlobalScore = async () => {
+    if (!cloudUser || !account || guestPassExpiresAt) return;
+    const snapshot: UserAccount = {
+      ...account,
+      wallet,
+      ownedItems,
+      loadout,
+      stats,
+      dailyMissions,
+    };
+    await upsertGlobalLeaderboardEntry(cloudUser.uid, snapshot);
+  };
+
   const handleSignOut = (nextAuthMode?: 'login' | 'signup') => {
     signOutAccount();
     setAccount(null);
@@ -1020,8 +1034,8 @@ export default function App() {
   };
 
   return (
-    <div className="relative w-screen h-screen bg-zinc-950 flex flex-col items-center justify-center overflow-hidden p-2 md:p-5 select-none font-sans">
-      <div className="relative w-full max-w-6xl aspect-video bg-zinc-900 rounded-2xl border border-zinc-800 shadow-2xl overflow-hidden flex items-center justify-center">
+    <div className="relative w-screen h-screen bg-zinc-950 flex flex-col items-center justify-center overflow-hidden select-none font-sans">
+      <div className="relative w-full h-full bg-zinc-900 overflow-hidden flex items-center justify-center">
         {guestPassExpired ? (
           <div className="relative w-full h-full flex items-center justify-center p-6 tac-gunmetal">
             <div className="max-w-md w-full tac-panel border border-rose-500/50 rounded-2xl p-6 text-center shadow-2xl">
@@ -1312,6 +1326,16 @@ export default function App() {
         onAccountUpdated={(updated) => {
           setAccount(updated);
           setPlayerName(updated.username);
+          setWallet(updated.wallet);
+          setOwnedItems(Array.from(new Set([...DEFAULT_OWNED_ITEMS, ...updated.ownedItems])));
+          setLoadout({
+            ...DEFAULT_LOADOUT,
+            ...updated.loadout,
+            droneEnabled: updated.loadout?.droneEnabled ?? true,
+            droneModelId: updated.loadout?.droneModelId ?? 'drone_sentinel',
+          });
+          setStats(updated.stats);
+          setDailyMissions(ensureTodayDailyMissions(updated.dailyMissions));
         }}
       />
 
@@ -1339,6 +1363,11 @@ export default function App() {
         isOpen={leaderboardOpen}
         onClose={() => setLeaderboardOpen(false)}
         account={account}
+        cloudUser={cloudUser}
+        cloudBusy={cloudBusy}
+        isGuestPass={Boolean(guestPassExpiresAt)}
+        onConnectCloudDb={handleConnectCloudDb}
+        onPublishScore={handlePublishGlobalScore}
       />
 
       <PrivateLinkModal

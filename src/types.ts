@@ -604,4 +604,5 @@ export interface LeaderboardEntry {
   compositeScore: number;
   operatorName: string;
   isSelf?: boolean;
+  source?: 'global' | 'local';
 }

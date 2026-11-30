@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   CloudRain,
@@ -23,6 +23,10 @@ import {
   Lock,
   CheckCircle2,
   User,
+  HardDrive,
+  Download,
+  Upload,
+  Save,
 } from 'lucide-react';
 import type {
   GameSettings,
@@ -33,7 +37,15 @@ import type {
   WorldId,
 } from '../types';
 import { WORLD_LIST, WEATHER_OPTIONS } from '../config/worlds';
-import { changeAccountPassword, renameAccountUsername } from '../utils/authStorage';
+import {
+  changeAccountPassword,
+  exportAccountBackupFile,
+  getLastBrowserSaveTime,
+  importAccountBackupFile,
+  listSavedAccounts,
+  renameAccountUsername,
+  saveAccountToBrowser,
+} from '../utils/authStorage';
 import { TacticalAvatarCrest } from './AuthScreen';
 import { playPowerUp, playSlash, playUiClick } from '../utils/audio';
 
@@ -74,6 +86,15 @@ export default function SettingsModal({
   const [renamePassword, setRenamePassword] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
   const [renameSuccess, setRenameSuccess] = useState<string | null>(null);
+  const [lastBrowserSave, setLastBrowserSave] = useState<number | null>(() =>
+    getLastBrowserSaveTime()
+  );
+  const [savedAccountCount, setSavedAccountCount] = useState<number>(
+    () => listSavedAccounts().length
+  );
+  const [backupSuccess, setBackupSuccess] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const canManageAccount = Boolean(account && !isGuestPass);
 
@@ -94,6 +115,10 @@ export default function SettingsModal({
     setRenamePassword('');
     setRenameError(null);
     setRenameSuccess(null);
+    setLastBrowserSave(getLastBrowserSaveTime());
+    setSavedAccountCount(listSavedAccounts().length);
+    setBackupSuccess(null);
+    setBackupError(null);
   }, [isOpen, initialTab, canManageAccount, account?.username]);
 
   if (!isOpen) return null;
@@ -244,7 +269,7 @@ export default function SettingsModal({
                 ? [
                     {
                       id: 'account' as const,
-                      label: 'Username & Passcode',
+                      label: 'Account & Backup',
                       icon: <KeyRound className="w-3.5 h-3.5" />,
                     },
                   ]
@@ -1018,6 +1043,124 @@ export default function SettingsModal({
                 </button>
               </div>
             </form>
+
+            {/* Browser & Local File Backup Section */}
+            <section className="bg-zinc-950/75 border border-cyan-500/30 rounded-xl p-4 flex flex-col gap-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-semibold text-zinc-200">
+                  <HardDrive className="w-4 h-4 text-cyan-400" />
+                  <span>Browser & Local File Backup</span>
+                </div>
+                <span className="text-[10px] font-mono text-zinc-400">
+                  {savedAccountCount} saved in browser
+                  {lastBrowserSave
+                    ? ` · Last saved ${new Date(lastBrowserSave).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}`
+                    : ''}
+                </span>
+              </div>
+
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Save your operative profile directly to this browser&apos;s storage, export a portable <span className="font-mono text-zinc-200">.json</span> backup file to your computer, or restore an existing backup file.
+              </p>
+
+              <input
+                ref={backupFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setBackupError(null);
+                  setBackupSuccess(null);
+                  try {
+                    const text = await file.text();
+                    const res = importAccountBackupFile(text, { autoLogin: true });
+                    if (res.ok === false) {
+                      setBackupError(res.error);
+                      return;
+                    }
+                    playPowerUp();
+                    setLastBrowserSave(Date.now());
+                    setSavedAccountCount(listSavedAccounts().length);
+                    onAccountUpdated?.(res.account);
+                    setBackupSuccess(
+                      `Restored operative "${res.account.username}" from ${file.name} and saved to browser.`
+                    );
+                  } catch {
+                    setBackupError('Unable to read the selected backup file.');
+                  }
+                }}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick();
+                    setBackupError(null);
+                    setBackupSuccess(null);
+                    const saved = saveAccountToBrowser(account);
+                    playPowerUp();
+                    setLastBrowserSave(saved.savedAt);
+                    setSavedAccountCount(saved.totalAccounts);
+                    onAccountUpdated?.(saved.account);
+                    setBackupSuccess(
+                      `Saved "${saved.account.username}" to browser storage (${saved.totalAccounts} account${saved.totalAccounts === 1 ? '' : 's'} stored).`
+                    );
+                  }}
+                  className="tac-bevel-btn px-3.5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 font-display font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Save to Browser</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick();
+                    setBackupError(null);
+                    setBackupSuccess(null);
+                    const exported = exportAccountBackupFile(account);
+                    playPowerUp();
+                    setBackupSuccess(`Downloaded local backup file: ${exported.filename}`);
+                  }}
+                  className="tac-bevel-btn px-3.5 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 font-display font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Save Local File</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick();
+                    backupFileInputRef.current?.click();
+                  }}
+                  className="tac-bevel-btn px-3.5 py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 font-display font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Restore Local File</span>
+                </button>
+              </div>
+
+              {backupError && (
+                <div className="px-3 py-2 rounded-lg bg-rose-950/70 border border-rose-500/60 text-xs text-rose-200">
+                  {backupError}
+                </div>
+              )}
+
+              {backupSuccess && (
+                <div className="px-3 py-2 rounded-lg bg-emerald-950/70 border border-emerald-500/50 text-xs text-emerald-200 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{backupSuccess}</span>
+                </div>
+              )}
+            </section>
           </div>
         )}
 

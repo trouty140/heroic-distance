@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
   X,
@@ -11,10 +11,12 @@ import {
   Award,
   UserPlus,
   ChevronRight,
+  Upload,
 } from 'lucide-react';
 import type { UserAccount } from '../types';
 import {
   getRankFromStats,
+  importAccountBackupFile,
   listSavedAccounts,
   loginAccount,
 } from '../utils/authStorage';
@@ -58,6 +60,7 @@ export default function AccountLoginModal({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [showResetPassword, setShowResetPassword] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -268,6 +271,43 @@ export default function AccountLoginModal({
                 </div>
               )}
             </div>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                setError(null);
+                try {
+                  const raw = await file.text();
+                  const res = importAccountBackupFile(raw, { autoLogin: true });
+                  if (res.ok === false) {
+                    setError(res.error);
+                    return;
+                  }
+                  playPowerUp();
+                  onAuthenticated(res.account);
+                  onClose();
+                } catch {
+                  setError('Unable to read the selected operative backup file.');
+                }
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                playUiClick();
+                fileInputRef.current?.click();
+              }}
+              className="tac-bevel-btn w-full py-2 px-3 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 text-xs font-display font-semibold uppercase tracking-wider text-zinc-200 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5 text-amber-400" />
+              <span>Load Local File (.json)</span>
+            </button>
           </div>
 
           {/* Right: Callsign + Passcode Login Form OR Firebase Reset Password Flow */}

@@ -351,6 +351,208 @@ export function signOutAccount() {
   } catch {}
 }
 
+const LAST_SAVE_KEY = 'heroic_distance_last_save_v1';
+
+export function getLastBrowserSaveTime(): number | null {
+  try {
+    const raw = localStorage.getItem(LAST_SAVE_KEY);
+    if (!raw) return null;
+    const ts = Number(raw);
+    return Number.isFinite(ts) && ts > 0 ? ts : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAccountToBrowser(account: UserAccount): {
+  account: UserAccount;
+  savedAt: number;
+  totalAccounts: number;
+} {
+  const map = readAccountsMap();
+  const key = account.username.trim().toLowerCase();
+  map[key] = account;
+  writeAccountsMap(map);
+  const savedAt = Date.now();
+  try {
+    localStorage.setItem(SESSION_KEY, account.username);
+    localStorage.setItem(LAST_SAVE_KEY, String(savedAt));
+  } catch {}
+  return {
+    account,
+    savedAt,
+    totalAccounts: Object.keys(map).length,
+  };
+}
+
+export interface AccountBackupFile {
+  format: 'heroic_distance_operative_backup';
+  version: 1;
+  exportedAt: number;
+  account: UserAccount;
+}
+
+export function exportAccountBackupFile(account: UserAccount): {
+  filename: string;
+  exportedAt: number;
+} {
+  const exportedAt = Date.now();
+  const payload: AccountBackupFile = {
+    format: 'heroic_distance_operative_backup',
+    version: 1,
+    exportedAt,
+    account,
+  };
+  const safeName =
+    account.username.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24) || 'operative';
+  const filename = `heroic-distance-${safeName}.json`;
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { filename, exportedAt };
+}
+
+function clampSafeInt(val: unknown, min: number, max: number, fallback = 0): number {
+  const n = typeof val === 'number' && Number.isFinite(val) ? Math.round(val) : fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+export function importAccountBackupFile(
+  rawText: string,
+  opts?: { autoLogin?: boolean }
+): { ok: true; account: UserAccount } | { ok: false; error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return { ok: false, error: 'Invalid JSON file. Choose a Heroic Distance operative backup (.json).' };
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    return { ok: false, error: 'Backup file is empty or malformed.' };
+  }
+
+  const envelope = parsed as Record<string, unknown>;
+  const rawAccount =
+    envelope.format === 'heroic_distance_operative_backup' &&
+    envelope.account &&
+    typeof envelope.account === 'object'
+      ? (envelope.account as Record<string, unknown>)
+      : (envelope as Record<string, unknown>);
+
+  const rawUsername =
+    typeof rawAccount.username === 'string' ? rawAccount.username.trim() : '';
+  if (
+    rawUsername.length < 3 ||
+    rawUsername.length > 18 ||
+    !/^[a-zA-Z0-9_-]+$/.test(rawUsername)
+  ) {
+    return {
+      ok: false,
+      error: 'Backup file does not contain a valid operative callsign (3–18 characters).',
+    };
+  }
+
+  const validAvatars: TacticalAvatarId[] = [
+    'avatar_specter',
+    'avatar_wraith',
+    'avatar_aegis',
+    'avatar_valkyrie',
+  ];
+  const avatarId: TacticalAvatarId = validAvatars.includes(
+    rawAccount.avatarId as TacticalAvatarId
+  )
+    ? (rawAccount.avatarId as TacticalAvatarId)
+    : 'avatar_specter';
+
+  const walletRaw = (rawAccount.wallet || {}) as Record<string, unknown>;
+  const statsRaw = (rawAccount.stats || {}) as Record<string, unknown>;
+  const loadoutRaw = (rawAccount.loadout || {}) as Record<string, unknown>;
+  const gadgetsRaw = Array.isArray(loadoutRaw.gadgetIds) ? loadoutRaw.gadgetIds : [];
+  const g0 = typeof gadgetsRaw[0] === 'string' ? gadgetsRaw[0] : null;
+  const g1 = typeof gadgetsRaw[1] === 'string' ? gadgetsRaw[1] : null;
+
+  const ownedItems = Array.isArray(rawAccount.ownedItems)
+    ? Array.from(
+        new Set([
+          ...DEFAULT_OWNED_ITEMS,
+          ...rawAccount.ownedItems.filter((x): x is string => typeof x === 'string'),
+        ])
+      ).slice(0, 40)
+    : [...DEFAULT_OWNED_ITEMS];
+
+  const cleanAccount: UserAccount = {
+    username: rawUsername,
+    passwordHash:
+      typeof rawAccount.passwordHash === 'string' ? rawAccount.passwordHash : '',
+    avatarId,
+    bio:
+      typeof rawAccount.bio === 'string' && rawAccount.bio.trim()
+        ? rawAccount.bio.trim().slice(0, 140)
+        : 'Ready for deployment.',
+    createdAt:
+      typeof rawAccount.createdAt === 'number' && Number.isFinite(rawAccount.createdAt)
+        ? rawAccount.createdAt
+        : Date.now(),
+    wallet: {
+      coins: clampSafeInt(walletRaw.coins, 0, 10000000, 500),
+      credits: clampSafeInt(walletRaw.credits, 0, 10000000, 75),
+    },
+    stats: {
+      distanceRun: clampSafeInt(statsRaw.distanceRun, 0, 100000000, 0),
+      enemiesDefeated: clampSafeInt(statsRaw.enemiesDefeated, 0, 10000000, 0),
+      damageDealt: clampSafeInt(statsRaw.damageDealt, 0, 1000000000, 0),
+      goldCollected: clampSafeInt(statsRaw.goldCollected, 0, 100000000, 0),
+      runs: clampSafeInt(statsRaw.runs, 0, 1000000, 0),
+      highestDistance: clampSafeInt(statsRaw.highestDistance, 0, 100000, 0),
+    },
+    ownedItems,
+    loadout: {
+      operatorId:
+        typeof loadoutRaw.operatorId === 'string'
+          ? (loadoutRaw.operatorId as UserAccount['loadout']['operatorId'])
+          : DEFAULT_LOADOUT.operatorId,
+      weaponId:
+        typeof loadoutRaw.weaponId === 'string'
+          ? (loadoutRaw.weaponId as UserAccount['loadout']['weaponId'])
+          : DEFAULT_LOADOUT.weaponId,
+      gadgetIds: [
+        g0 as UserAccount['loadout']['gadgetIds'][0],
+        g1 as UserAccount['loadout']['gadgetIds'][1],
+      ],
+      droneEnabled:
+        typeof loadoutRaw.droneEnabled === 'boolean' ? loadoutRaw.droneEnabled : true,
+      droneModelId:
+        typeof loadoutRaw.droneModelId === 'string'
+          ? (loadoutRaw.droneModelId as UserAccount['loadout']['droneModelId'])
+          : 'drone_sentinel',
+    },
+    dailyMissions: rawAccount.dailyMissions
+      ? (rawAccount.dailyMissions as UserAccount['dailyMissions'])
+      : createEmptyDailyMissionsState(),
+  };
+
+  const map = readAccountsMap();
+  map[rawUsername.toLowerCase()] = cleanAccount;
+  writeAccountsMap(map);
+  try {
+    localStorage.setItem(LAST_SAVE_KEY, String(Date.now()));
+    if (opts?.autoLogin !== false) {
+      localStorage.setItem(SESSION_KEY, cleanAccount.username);
+    }
+  } catch {}
+
+  return { ok: true, account: cleanAccount };
+}
+
 export interface RankEvaluation {
   tier: RankTier;
   points: number;

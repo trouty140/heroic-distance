@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
   Shield,
@@ -16,6 +16,7 @@ import {
   Check,
   ExternalLink,
   KeyRound,
+  Upload,
 } from 'lucide-react';
 import type { TacticalAvatarId, UserAccount } from '../types';
 import { OPERATOR_ITEMS } from '../config/armory';
@@ -25,6 +26,7 @@ import {
   changeAccountPassword,
   getRememberedUsername,
   getRankFromStats,
+  importAccountBackupFile,
   listSavedAccounts,
   loginAccount,
   registerAccount,
@@ -132,6 +134,7 @@ export default function AuthScreen({
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [pwSuccessMessage, setPwSuccessMessage] = useState<string | null>(null);
   const [showResetPassword, setShowResetPassword] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [createdConfirmation, setCreatedConfirmation] = useState<{
     username: string;
     avatarId: TacticalAvatarId;
@@ -699,6 +702,43 @@ export default function AuthScreen({
               </div>
             )}
           </div>
+
+          {/* Restore Account from Local Backup File (.json) */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              setError(null);
+              try {
+                const raw = await file.text();
+                const res = importAccountBackupFile(raw, { autoLogin: true });
+                if (res.ok === false) {
+                  setError(res.error);
+                  return;
+                }
+                playPowerUp();
+                onAuthenticated(res.account);
+              } catch {
+                setError('Unable to read the selected operative backup file.');
+              }
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              playUiClick();
+              fileInputRef.current?.click();
+            }}
+            className="tac-bevel-btn w-full py-2 px-3 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 text-xs font-display font-semibold uppercase tracking-wider text-zinc-200 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+          >
+            <Upload className="w-3.5 h-3.5 text-amber-400" />
+            <span>Load Local File Backup (.json)</span>
+          </button>
         </div>
       </div>
     </div>
